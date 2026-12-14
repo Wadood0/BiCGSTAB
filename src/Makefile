@@ -3,6 +3,11 @@
 # Ubuntu's nvidia-cuda-toolkit package puts an old nvcc (CUDA 12.0) at
 # /usr/bin/nvcc; it lacks cub::DeviceTransform, so main_cub will not build
 # with it. Default to the real toolkit instead.
+#
+# `make deps` (scripts/setup_deps.sh) finds a working toolkit, CCCL and NCCL,
+# or installs them into ../deps without root, and records them in
+# ../deps/env.mk, which is read here. Command-line and environment values win.
+-include ../deps/env.mk
 CUDA_HOME ?= /usr/local/cuda
 NVCC      := $(CUDA_HOME)/bin/nvcc
 
@@ -115,7 +120,12 @@ verify: main_cub $(addprefix main_,$(VERIFY_IMPLS))
 	              exit !ok }'; \
 	done
 
+# Find or install the CUDA toolkit, CCCL and NCCL (see scripts/setup_deps.sh).
+# Run on a cluster's login node before submitting: compute nodes may be offline.
+deps:
+	scripts/setup_deps.sh
+
 clean:
 	rm -f $(TARGETS) $(TARGETS:=_nosync) report_*.nsys-rep report_*.sqlite x_*.txt
 
-.PHONY: all run check clean profile profile-cub profile-thrust profile-nccl compare verify
+.PHONY: all deps run check clean profile profile-cub profile-thrust profile-nccl compare verify

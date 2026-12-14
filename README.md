@@ -15,12 +15,33 @@ a given `N` and seed, and write their solution to `x_<version>.txt`.
 ## Requirements
 
 - Linux or WSL2 (native Windows nvcc isn't supported).
-- CUDA Toolkit 13. The CUB version needs `cub::DeviceTransform`. The Makefile
-  uses `/usr/local/cuda`, not the old nvcc that Ubuntu's `nvidia-cuda-toolkit`
-  package installs. A toolkit with an older CUB can use a header-only CCCL
-  checkout instead: `make CCCL_HOME=/path/to/cccl`.
-- NCCL, for the NCCL version only. Leave `NCCL_HOME` unset if it's installed in
-  the system paths, otherwise point it at the install prefix.
+- A CUDA toolkit: CUDA 13, or CUDA 12 with a newer header-only CCCL, because
+  the CUB version needs `cub::DeviceTransform`. NCCL is needed for the NCCL
+  version only. `make deps` (below) finds or installs all of this, so you
+  don't have to set anything up by hand. By hand: the Makefile uses
+  `/usr/local/cuda` (or `CUDA_HOME`), `make CCCL_HOME=/path/to/cccl` adds a
+  CCCL checkout, and `NCCL_HOME` points at an NCCL outside the system paths.
+- Python 3, curl, tar and xz, which `make deps` uses to install anything that
+  is missing.
+
+### Installing the dependencies
+
+```bash
+cd src
+make deps                        # = scripts/setup_deps.sh
+```
+
+This uses a CUDA toolkit already on the machine (an environment module,
+`$CUDA_HOME`, nvcc on `PATH`, `/usr/local/cuda` or `/usr`) if it compiles the
+code and isn't newer than the GPU driver. Otherwise it installs one into
+`deps/` without root, choosing the newest release the driver supports. It
+downloads only the parts needed (nvcc, cudart, Thrust/CUB, NVTX): about
+100 MB to download, 450 MB installed, plus about 200 MB for NCCL. It also
+adds a newer header-only CCCL when the toolkit's CUB lacks
+`cub::DeviceTransform` (CUDA 12), and NCCL from NVIDIA's wheel when the system
+has none. The result is recorded in `deps/env.sh` (for job scripts:
+`source scripts/cuda_env.sh`) and `deps/env.mk` (read by the Makefile).
+`scripts/setup_deps.sh` lists its options (`CUDA_VERSION`, `WITH_CUBLAS`, ...).
 
 ## Building
 
@@ -111,14 +132,20 @@ By default each step waits for the GPU, so the ranges time the GPU work. The
 
 ## Running on a Slurm cluster
 
-Submit from `src/`, since the jobs run in the submit directory. First edit the
-lines marked `CHANGE` (partition, account, modules) in the job scripts.
+Submit from `src/`, since the jobs run in the submit directory. Check the
+lines marked `CHANGE` (partition, account) in the job scripts. They default to
+the JRCAI partitions: `RTX3090` for cub/thrust, `A100` for nccl.
+
+Every job sources `scripts/cuda_env.sh`, which sets up CUDA, CCCL and NCCL as
+`make deps` does. Compute nodes often can't reach the internet, so run
+`make deps` **once on the login node** before submitting:
 
 ```bash
 cd src
+make deps                        # once, on the login node
 sbatch slurm/slurm_cub.sh
 sbatch slurm/slurm_thrust.sh
-sbatch --export=ALL,N=10000000 slurm/slurm_nccl.sh
+sbatch --export=ALL,N=10000000,SEED=42 slurm/slurm_nccl.sh
 ```
 
 The `slurm_bench_*.sh` jobs ran the benchmarks on the KFUPM JRCAI cluster:
@@ -142,6 +169,7 @@ python scripts/analyze_results.py ../results-raw results.csv figures/
 src/
   main_thrust.cu, main_cub.cu, main_nccl.cu
   Makefile           build, run, verify, check, profile
-  scripts/           run_sweep, profile_sweep, build_reference, bench_env, analyze_results
+  scripts/           setup_deps, cuda_env, run_sweep, profile_sweep, build_reference,
+                     bench_env, analyze_results
   slurm/             Slurm job scripts
 ```

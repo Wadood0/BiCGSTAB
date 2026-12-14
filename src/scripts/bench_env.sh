@@ -6,12 +6,18 @@
 #
 # Uses from the environment:
 #   ARCH        GPU architecture for nvcc   (default: native, i.e. the job's GPU)
-#   CCCL_HOME   newer header-only CCCL, used if the toolkit's CUB lacks
-#               cub::DeviceTransform        (default: ../deps/cccl if present)
+# The toolkit, CCCL, NCCL and cuBLAS come from scripts/cuda_env.sh, which
+# finds them on the node or installs them into ../deps (run `make deps` on the
+# login node first if compute nodes cannot download).
 
 set -euo pipefail
 
 ARCH=${ARCH:-native}
+
+# Before moving into the work directory: cuda_env.sh finds ../deps from here.
+# cuBLAS is for the reference build.
+export WITH_CUBLAS=1
+source scripts/cuda_env.sh
 
 # Each job builds in its own copy of src/: jobs on different nodes need
 # different -arch, and a job must never rebuild binaries another job is
@@ -25,37 +31,17 @@ cp -r scripts "$WORK/"
 cd "$WORK"
 export ROOT WORK REF_BIN
 
-# Lambda Stack nodes (jrcai06, server02) put CUDA in /usr; others in /usr/local/cuda.
-if [ -x /usr/local/cuda/bin/nvcc ]; then
-    CUDA_HOME=/usr/local/cuda
-else
-    CUDA_HOME=/usr
-fi
-NVCC=$CUDA_HOME/bin/nvcc
-export CUDA_HOME NVCC ARCH
-
-# cub::DeviceTransform arrived in CCCL 2.6/2.7; fall back to a newer checkout.
-if ! grep -rqs "struct DeviceTransform" "$CUDA_HOME/include/cub/device/" 2>/dev/null; then
-    CCCL_HOME=${CCCL_HOME:-$ROOT/deps/cccl}
-    if [ ! -d "$CCCL_HOME/cub" ]; then
-        echo "toolkit CUB has no DeviceTransform and no CCCL checkout at $CCCL_HOME" >&2
-        exit 1
-    fi
-else
-    CCCL_HOME=""
-fi
-export CCCL_HOME
+export CUDA_HOME NVCC ARCH CCCL_HOME NCCL_HOME
 
 echo "host:      $(hostname)"
 echo "nvcc:      $NVCC ($("$NVCC" --version | tail -1))"
 echo "arch:      $ARCH"
-echo "cccl:      ${CCCL_HOME:-toolkit}"
 echo "gcc:       $(gcc --version | head -1)"
 echo "cpu:       $(lscpu | sed -n 's/^Model name: *//p')"
 nvidia-smi --query-gpu=index,name,memory.total,driver_version --format=csv,noheader 2>/dev/null || true
 
 build_ours(){
-    make -s CUDA_HOME="$CUDA_HOME" ARCH="$ARCH" CCCL_HOME="$CCCL_HOME" "$@"
+    make -s CUDA_HOME="$CUDA_HOME" ARCH="$ARCH" CCCL_HOME="$CCCL_HOME" NCCL_HOME="$NCCL_HOME" "$@"
 }
 
 build_reference(){

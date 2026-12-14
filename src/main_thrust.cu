@@ -12,6 +12,7 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <chrono>
+#include <iostream>
 #include <nvtx3/nvToolsExt.h>
 
 // ---- per-step syncs ----
